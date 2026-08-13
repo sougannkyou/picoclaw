@@ -205,17 +205,27 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 
 // saveWeixinBinding writes the token/account ID, enables the Weixin channel,
 // and best-effort restarts the gateway when it is currently running.
+// Song 设计：按 accountID 生成独立 channel 名（weixin_<accountID>），
+// 每个用户扫码后创建独立的 channel 实例，支持多微信号同时在线。
 func (h *Handler) saveWeixinBinding(token, accountID string) error {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	bc := cfg.Channels.Get(config.ChannelWeixin)
+	// Song 设计：有 accountID 时用 weixin_<accountID> 作为 channel 名，
+	// 无 accountID 时向后兼容用默认名 weixin
+	channelName := config.ChannelWeixin
+	if accountID != "" {
+		channelName = config.ChannelWeixin + "_" + accountID
+	}
+
+	bc := cfg.Channels.Get(channelName)
 	if bc == nil {
 		bc = &config.Channel{Type: config.ChannelWeixin}
-		cfg.Channels[config.ChannelWeixin] = bc
+		cfg.Channels[channelName] = bc
 	}
+	bc.SetName(channelName)
 	bc.Enabled = true
 
 	var weixinCfg config.WeixinSettings

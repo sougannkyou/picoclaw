@@ -70,24 +70,30 @@ func runWeixinOnboard(baseURL, proxy string, timeout time.Duration) error {
 		effectiveBaseURL = baseURL
 	}
 
-	if err := saveWeixinConfig(botToken, effectiveBaseURL, proxy); err != nil {
+	if err := saveWeixinConfig(botToken, accountID, effectiveBaseURL, proxy); err != nil {
 		fmt.Printf("⚠️  Could not auto-save to config: %v\n", err)
 		printManualWeixinConfig(botToken, effectiveBaseURL)
 		return nil
 	}
 
-	fmt.Println("✓ Config updated. Start the gateway with:")
+	// Song 设计：提示用户对应的 channel 名，方便多微信号管理
+	channelName := config.ChannelWeixin
+	if accountID != "" {
+		channelName = config.ChannelWeixin + "_" + accountID
+	}
+	fmt.Printf("✓ Config updated (channel: %s). Start the gateway with:\n", channelName)
 	fmt.Println()
 	fmt.Println("  picoclaw gateway")
 	fmt.Println()
 	fmt.Println("To restrict which WeChat users can send messages, add their user IDs")
-	fmt.Println("to channels.weixin.allow_from in your config.")
+	fmt.Printf("to channels.%s.allow_from in your config.\n", channelName)
 
 	return nil
 }
 
 // saveWeixinConfig patches channels.weixin in the config and saves it.
-func saveWeixinConfig(token, baseURL, proxy string) error {
+// Song 设计：支持多微信号绑定，按 accountID 生成独立 channel 实例
+func saveWeixinConfig(token, accountID, baseURL, proxy string) error {
 	cfgPath := internal.GetConfigPath()
 
 	cfg, err := config.LoadConfig(cfgPath)
@@ -95,16 +101,27 @@ func saveWeixinConfig(token, baseURL, proxy string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	bc := cfg.Channels.GetByType(config.ChannelWeixin)
+	// Song 设计：有 accountID 时用 weixin_<accountID> 作为 channel 名，
+	// 无 accountID 时向后兼容用默认名 weixin
+	channelName := config.ChannelWeixin
+	if accountID != "" {
+		channelName = config.ChannelWeixin + "_" + accountID
+	}
+
+	bc := cfg.Channels.Get(channelName)
 	if bc == nil {
 		bc = &config.Channel{Type: config.ChannelWeixin}
-		cfg.Channels[config.ChannelWeixin] = bc
+		cfg.Channels[channelName] = bc
 	}
+	bc.SetName(channelName)
 	bc.Enabled = true
 
 	if decoded, err := bc.GetDecoded(); err == nil && decoded != nil {
 		if weixinCfg, ok := decoded.(*config.WeixinSettings); ok {
 			weixinCfg.Token = *config.NewSecureString(token)
+			if accountID != "" {
+				weixinCfg.AccountID = accountID
+			}
 			const defaultBase = "https://ilinkai.weixin.qq.com/"
 			if baseURL != "" && baseURL != defaultBase {
 				weixinCfg.BaseURL = baseURL
