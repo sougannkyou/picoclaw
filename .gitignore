@@ -74,3 +74,10 @@ docker/data
 
 .omc/
 .worktrees/
+
+# Song 决策 2026-12-18：本地交叉编译产物与打包压缩件不入库，
+# 统一按文件名前缀 + .gz 后缀忽略，避免仓库被上百兆二进制撑大
+/picoclaw-*
+/picoclaw-launcher-*
+*.gz
+web/backend/picoclaw-launcher-linux

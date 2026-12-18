@@ -57,6 +57,49 @@ type weixinFlowResponse struct {
 func (h *Handler) registerWeixinRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/weixin/flows", h.handleStartWeixinFlow)
 	mux.HandleFunc("GET /api/weixin/flows/{id}", h.handlePollWeixinFlow)
+	mux.HandleFunc("GET /api/weixin/instances", h.handleListWeixinInstances)
+}
+
+// weixinInstanceInfo describes a single configured Weixin channel instance.
+// Song 设计：用于前端展示多个微信绑定实例，每个实例可独立扫码。
+type weixinInstanceInfo struct {
+	Name      string `json:"name"`       // channel name, e.g. weixin or weixin_xxx@im.bot
+	AccountID string `json:"account_id"` // bound account ID, empty if not bound
+	Enabled   bool   `json:"enabled"`    // whether the channel is enabled
+}
+
+// handleListWeixinInstances returns all configured Weixin channel instances.
+// Song 设计：支持多用户微信扫码绑定，每个用户生成独立的 weixin_<accountID> channel。
+//
+//	GET /api/weixin/instances
+func (h *Handler) handleListWeixinInstances(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("failed to load config: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	instances := make([]weixinInstanceInfo, 0)
+	for name, bc := range cfg.Channels {
+		// Song 设计：匹配 weixin 和 weixin_* 格式的 channel
+		if name != config.ChannelWeixin && !strings.HasPrefix(name, config.ChannelWeixin+"_") {
+			continue
+		}
+		var weixinCfg config.WeixinSettings
+		if err := bc.Decode(&weixinCfg); err != nil {
+			continue
+		}
+		instances = append(instances, weixinInstanceInfo{
+			Name:      name,
+			AccountID: weixinCfg.AccountID,
+			Enabled:   bc.Enabled,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"instances": instances,
+	})
 }
 
 // handleStartWeixinFlow starts a new WeChat QR login flow.

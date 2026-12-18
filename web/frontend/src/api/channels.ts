@@ -93,6 +93,21 @@ export interface WeixinFlowResponse {
   error?: string
 }
 
+// Song 设计：微信渠道实例信息，用于多用户扫码绑定
+export interface WeixinInstance {
+  name: string // channel name, e.g. weixin or weixin_xxx@im.bot
+  account_id: string // bound account ID, empty if not bound
+  enabled: boolean // whether the channel is enabled
+}
+
+export interface WeixinInstancesResponse {
+  instances: WeixinInstance[]
+}
+
+export async function listWeixinInstances(): Promise<WeixinInstancesResponse> {
+  return request<WeixinInstancesResponse>("/api/weixin/instances")
+}
+
 export interface WecomFlowResponse {
   flow_id: string
   status: "wait" | "scaned" | "confirmed" | "expired" | "error"

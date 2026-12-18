@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { ChannelConfig } from "@/api/channels"
-import { pollWeixinFlow, startWeixinFlow } from "@/api/channels"
+import { pollWeixinFlow, startWeixinFlow, listWeixinInstances, type WeixinInstance } from "@/api/channels"
 import {
   type ArrayFieldFlusher,
   ChannelArrayListField,
@@ -68,11 +68,33 @@ export function WeixinForm({
   const [qrDataURI, setQrDataURI] = useState<string | null>(null)
   const [accountID, setAccountID] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState("")
+  // Song 设计：微信实例列表，用于展示所有已绑定的微信账号
+  const [instances, setInstances] = useState<WeixinInstance[]>([])
 
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const pollGenerationRef = useRef(0)
   const isBound = isEdit && asString(config.account_id) !== ""
   const existingAccountID = asString(config.account_id)
+
+  // Song 设计：加载微信实例列表
+  const loadInstances = useCallback(async () => {
+    try {
+      const resp = await listWeixinInstances()
+      setInstances(resp.instances || [])
+    } catch {
+      setInstances([])
+    }
+  }, [])
+
+  // Song 设计：组件挂载时加载实例列表，绑定成功后刷新
+  useEffect(() => {
+    void loadInstances()
+  }, [loadInstances])
+
+  const handleBindSuccess = useCallback(() => {
+    onBindSuccess?.()
+    void loadInstances()
+  }, [onBindSuccess, loadInstances])
 
   const stopPolling = useCallback(() => {
     pollGenerationRef.current += 1
@@ -111,7 +133,7 @@ export function WeixinForm({
             stopPolling()
             setAccountID(resp.account_id ?? existingAccountID ?? null)
             setBindState("confirmed")
-            onBindSuccess?.()
+            handleBindSuccess()
           } else if (resp.status === "expired") {
             stopPolling()
             setBindState("expired")
@@ -319,6 +341,7 @@ export function WeixinForm({
 
   return (
     <div className="space-y-6">
+      {/* Song 设计：新增微信绑定卡片，支持多用户扫码 */}
       <Card className="shadow-sm">
         <CardHeader className="border-border/60 border-b px-6">
           <CardTitle className="text-foreground text-sm font-medium">
@@ -328,6 +351,52 @@ export function WeixinForm({
         </CardHeader>
         <CardContent className="p-0">{renderBindSection()}</CardContent>
       </Card>
+
+      {/* Song 设计：已绑定微信实例列表 */}
+      {instances.length > 0 && (
+        <Card className="shadow-sm">
+          <CardHeader className="border-border/60 border-b px-6">
+            <CardTitle className="text-foreground text-sm font-medium">
+              {t("channels.weixin.instancesTitle") || "已绑定微信账号"}
+            </CardTitle>
+            <CardDescription>
+              {t("channels.weixin.instancesDesc") || "每个微信账号独立运行，互不干扰"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="divide-border/60 divide-y px-6 py-0">
+            {instances.map((inst) => (
+              <div
+                key={inst.name}
+                className="flex items-center justify-between py-4"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10">
+                    <IconCheck
+                      size={20}
+                      className="text-emerald-600 dark:text-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">{inst.account_id}</p>
+                    <p className="text-muted-foreground text-xs">
+                      {inst.name}
+                      {inst.enabled ? (
+                        <span className="ml-2 text-emerald-600">
+                          {t("channels.weixin.enabled") || "已启用"}
+                        </span>
+                      ) : (
+                        <span className="ml-2 text-amber-600">
+                          {t("channels.weixin.disabled") || "未启用"}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="shadow-sm">
         <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
